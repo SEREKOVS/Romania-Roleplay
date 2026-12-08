@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -34,13 +34,18 @@ jobs:
           mkdir -p "$HOME/.local/share/godot/export_templates/$template_version"
           cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/$template_version/"
           godot --version
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Configure Android SDK and debug signing
         shell: bash
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
-          sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          sdkmanager --sdk_root="$SDK" "platform-tools" "build-tools;35.0.0" "platforms;android-35"
           mkdir -p "$HOME/.android" "$HOME/.config/godot" export
+          rm -f "$HOME/.android/debug.keystore"
           keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
