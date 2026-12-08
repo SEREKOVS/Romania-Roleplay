@@ -1,0 +1,66 @@
+name: Build Romania Roleplay APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Godot and matching export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          for version in 4.7.2-stable 4.7.1-stable 4.7-stable; do
+            base="https://github.com/godotengine/godot-builds/releases/download/$version"
+            if curl -fL --retry 2 "$base/Godot_v${version}_linux.x86_64.zip" -o /tmp/godot.zip && curl -fL --retry 2 "$base/Godot_v${version}_export_templates.tpz" -o /tmp/templates.tpz; then
+              break
+            fi
+          done
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install -m 755 "/tmp/godot/Godot_v${version}_linux.x86_64" /usr/local/bin/godot
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          template_version="$(cat /tmp/godot-templates/templates/version.txt | tr -d '\r\n')"
+          mkdir -p "$HOME/.local/share/godot/export_templates/$template_version"
+          cp -a /tmp/godot-templates/templates/. "$HOME/.local/share/godot/export_templates/$template_version/"
+          godot --version
+      - name: Configure Android SDK and debug signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+          sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35"
+          mkdir -p "$HOME/.android" "$HOME/.config/godot" export
+          keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$HOME/.config/godot/editor_settings-4.7.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$SDK"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/.android/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+      - name: Import project assets
+        run: godot --headless --editor --path . --import
+      - name: Export signed debug APK
+        run: |
+          godot --headless --path . --export-debug Android export/RomaniaRoleplay.apk
+          test -s export/RomaniaRoleplay.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose export/RomaniaRoleplay.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RomaniaRoleplay-Android
+          path: export/RomaniaRoleplay.apk
+          if-no-files-found: error
